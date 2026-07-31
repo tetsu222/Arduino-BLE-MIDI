@@ -3,23 +3,22 @@
 // Headers for ESP32 NimBLE
 #include <NimBLEDevice.h>
 
+#include "../BLEMIDI_Backend.h"
+#include "../BLEMIDI_InstanceMacros.h"
+#include "../BLEMIDI_RxQueue_FreeRTOS.h"
+
 BEGIN_BLEMIDI_NAMESPACE
 
 template <class _Settings>
-class BLEMIDI_ESP32_NimBLE
+class BLEMIDI_ESP32_NimBLE : public BLEMIDI_Backend<BLEMIDI_ESP32_NimBLE<_Settings>, _Settings>
 {
 private:
     BLEServer *_server = nullptr;
     BLEAdvertising *_advertising = nullptr;
     BLECharacteristic *_characteristic = nullptr;
 
-    BLEMIDI_Transport<class BLEMIDI_ESP32_NimBLE<_Settings>, _Settings> *_bleMidiTransport = nullptr;
-
-    template <class> friend class MyServerCallbacks;
-    template <class> friend class MyCharacteristicCallbacks;
-
 protected:
-    QueueHandle_t mRxQueue;
+    BLEMIDI_RxQueue_FreeRTOS<_Settings> mRxQueue;
 
 public:
     BLEMIDI_ESP32_NimBLE()
@@ -40,33 +39,12 @@ public:
 
     bool available(byte *pvBuffer)
     {
-        // return 1 byte from the Queue
-        return xQueueReceive(mRxQueue, (void *)pvBuffer, 0); // return immediately when the queue is empty
+        return mRxQueue.available(pvBuffer);
     }
 
     void add(byte value)
     {
-        // called from BLE-MIDI, to add it to a buffer here
-        xQueueSend(mRxQueue, &value, portMAX_DELAY);
-    }
-
-protected:
-    void receive(uint8_t *buffer, size_t length)
-    {
-        // forward the buffer so it can be parsed
-        _bleMidiTransport->receive(buffer, length);
-    }
-
-    void connected()
-    {
-        if (_bleMidiTransport->_connectedCallback)
-            _bleMidiTransport->_connectedCallback();
-    }
-
-    void disconnected()
-    {
-        if (_bleMidiTransport->_disconnectedCallback)
-            _bleMidiTransport->_disconnectedCallback();
+        mRxQueue.add(value);
     }
 };
 
@@ -120,7 +98,7 @@ protected:
 template <class _Settings>
 bool BLEMIDI_ESP32_NimBLE<_Settings>::begin(const char *deviceName, BLEMIDI_Transport<class BLEMIDI_ESP32_NimBLE<_Settings>, _Settings> *bleMidiTransport)
 {
-    _bleMidiTransport = bleMidiTransport;
+    this->_bleMidiTransport = bleMidiTransport;
 
     BLEDevice::init(deviceName);
 
@@ -145,9 +123,7 @@ bool BLEMIDI_ESP32_NimBLE<_Settings>::begin(const char *deviceName, BLEMIDI_Tran
 
     NimBLEDevice::setSecurityAuth(true, false, false);
 
-    // To communicate between the 2 cores.
-    // Core_0 runs here, core_1 runs the BLE stack
-    mRxQueue = xQueueCreate(_Settings::MaxBufferSize, sizeof(uint8_t));
+    mRxQueue.begin();
 
     _server = BLEDevice::createServer();
     _server->setCallbacks(new MyServerCallbacks<_Settings>(this));
@@ -181,8 +157,7 @@ bool BLEMIDI_ESP32_NimBLE<_Settings>::begin(const char *deviceName, BLEMIDI_Tran
 /*! \brief Create an instance for ESP32 named <DeviceName>
  */
 #define BLEMIDI_CREATE_CUSTOM_INSTANCE(DeviceName, Name, _Settings) \
-    BLEMIDI_NAMESPACE::BLEMIDI_Transport<BLEMIDI_NAMESPACE::BLEMIDI_ESP32_NimBLE<_Settings>, _Settings> BLE##Name(DeviceName); \
-    MIDI_NAMESPACE::MidiInterface<BLEMIDI_NAMESPACE::BLEMIDI_Transport<BLEMIDI_NAMESPACE::BLEMIDI_ESP32_NimBLE<_Settings>, _Settings>, BLEMIDI_NAMESPACE::MySettings> Name((BLEMIDI_NAMESPACE::BLEMIDI_Transport<BLEMIDI_NAMESPACE::BLEMIDI_ESP32_NimBLE<_Settings>, _Settings> &)BLE##Name);
+    BLEMIDI_CREATE_CUSTOM_INSTANCE_FOR(BLEMIDI_ESP32_NimBLE, DeviceName, Name, _Settings)
 
 /*! \brief Create an instance for ESP32 named <DeviceName>
  */

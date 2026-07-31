@@ -2,6 +2,9 @@
 
 #include <ArduinoBLE.h>
 
+#include "../BLEMIDI_Backend.h"
+#include "../BLEMIDI_InstanceMacros.h"
+
 #define BLE_POLLING
 
 BEGIN_BLEMIDI_NAMESPACE
@@ -62,10 +65,9 @@ private:
 };
 
 template <class _Settings>
-class BLEMIDI_ArduinoBLE
+class BLEMIDI_ArduinoBLE : public BLEMIDI_Backend<BLEMIDI_ArduinoBLE<_Settings>, _Settings>
 {
 private:
-    BLEMIDI_Transport<class BLEMIDI_ArduinoBLE<_Settings>, _Settings> *_bleMidiTransport;
     BLEDevice *_central;
 
     BLEService _midiService;
@@ -108,7 +110,7 @@ public:
             if (length > 0)
             {
                 auto buffer = _midiChar.value();
-                _bleMidiTransport->receive((byte *)buffer, length);
+                this->receive((uint8_t *)buffer, length);
             }
         }
         return false;
@@ -120,26 +122,15 @@ public:
         mRxBuffer.enqueue(value);
     }
 
-protected:
-    void receive(const unsigned char *buffer, size_t length)
-    {
-        if (length > 0)
-            _bleMidiTransport->receive((uint8_t *)buffer, length);
-    }
-
-    void connected()
-    {
-        if (_bleMidiTransport->_connectedCallback)
-            _bleMidiTransport->_connectedCallback();
-    }
-
+public:
     void disconnected()
     {
-        if (_bleMidiTransport->_disconnectedCallback)
-            _bleMidiTransport->_disconnectedCallback();
+        BLEMIDI_Backend<BLEMIDI_ArduinoBLE<_Settings>, _Settings>::disconnected();
 
         end();
     }
+
+protected:
 
     static void blePeripheralConnectedHandler(BLEDevice central) {
         self->connected();
@@ -163,7 +154,7 @@ template <class _Settings> BLEMIDI_ArduinoBLE<_Settings>* BLEMIDI_ArduinoBLE<_Se
 template <class _Settings>
 bool BLEMIDI_ArduinoBLE<_Settings>::begin(const char *deviceName, BLEMIDI_Transport<class BLEMIDI_ArduinoBLE<_Settings>, _Settings> *bleMidiTransport)
 {
-    _bleMidiTransport = bleMidiTransport;
+    this->_bleMidiTransport = bleMidiTransport;
 
     // initialize the Bluetooth® Low Energy hardware
     if (!BLE.begin())
@@ -195,9 +186,8 @@ bool BLEMIDI_ArduinoBLE<_Settings>::begin(const char *deviceName, BLEMIDI_Transp
   
 /*! \brief Create an instance for ArduinoBLE <DeviceName>
  */
-#define BLEMIDI_CREATE_CUSTOM_INSTANCE(DeviceName, Name, _Settings)                                                          \
-    BLEMIDI_NAMESPACE::BLEMIDI_Transport<BLEMIDI_NAMESPACE::BLEMIDI_ArduinoBLE<_Settings>, _Settings> BLE##Name(DeviceName); \
-    MIDI_NAMESPACE::MidiInterface<BLEMIDI_NAMESPACE::BLEMIDI_Transport<BLEMIDI_NAMESPACE::BLEMIDI_ArduinoBLE<_Settings>, _Settings>, BLEMIDI_NAMESPACE::MySettings> Name((BLEMIDI_NAMESPACE::BLEMIDI_Transport<BLEMIDI_NAMESPACE::BLEMIDI_ArduinoBLE<_Settings>, _Settings> &)BLE##Name);
+#define BLEMIDI_CREATE_CUSTOM_INSTANCE(DeviceName, Name, _Settings) \
+    BLEMIDI_CREATE_CUSTOM_INSTANCE_FOR(BLEMIDI_ArduinoBLE, DeviceName, Name, _Settings)
 
 /*! \brief Create an instance for ArduinoBLE <DeviceName>
  */

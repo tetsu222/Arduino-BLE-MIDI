@@ -11,6 +11,10 @@
 // Headers for ESP32 nimBLE
 #include <NimBLEDevice.h>
 
+#include "../BLEMIDI_Backend.h"
+#include "../BLEMIDI_InstanceMacros.h"
+#include "../BLEMIDI_RxQueue_FreeRTOS.h"
+
 BEGIN_BLEMIDI_NAMESPACE
 
 using PasskeyRequestCallback = uint32_t (*)(void);
@@ -187,7 +191,7 @@ void scanEndedCB(NimBLEScanResults results);
 
 /** Define the class that performs Client Midi (nimBLE) */
 template <class _Settings>
-class BLEMIDI_Client_ESP32
+class BLEMIDI_Client_ESP32 : public BLEMIDI_Backend<BLEMIDI_Client_ESP32<_Settings>, _Settings>
 {
 private:
     BLEClient *_client = nullptr;
@@ -196,15 +200,13 @@ private:
     BLERemoteService *pSvc = nullptr;
     bool firstTimeSend = true; //First writeValue get sends like Write with reponse for clean security flags. After first time, all messages are send like WriteNoResponse for increase transmision speed.
     char connectedDeviceName[24];
-    
-    BLEMIDI_Transport<class BLEMIDI_Client_ESP32> *_bleMidiTransport = nullptr;
 
     bool specificTarget = false;
 
     AdvertisedDeviceCallbacks myAdvCB;
 
 protected:
-    QueueHandle_t mRxQueue;
+    BLEMIDI_RxQueue_FreeRTOS<_Settings> mRxQueue;
 
 public:
     BLEMIDI_Client_ESP32()
@@ -216,7 +218,7 @@ public:
     bool end()
     {
         myAdvCB.enableConnection = false;
-        xQueueReset(mRxQueue);
+        mRxQueue.reset();
         _client->disconnect();
         _client = nullptr;
 
@@ -247,17 +249,10 @@ public:
 
     void add(byte value)
     {
-        // called from BLE-MIDI, to add it to a buffer here
-        xQueueSend(mRxQueue, &value, portMAX_DELAY / 2);
+        mRxQueue.add(value, portMAX_DELAY / 2);
     }
 
 protected:
-    void receive(uint8_t *buffer, size_t length)
-    {
-        // forward the buffer so that it can be parsed
-        _bleMidiTransport->receive(buffer, length);
-    }
-
     void notifyCB(NimBLERemoteCharacteristic *pRemoteCharacteristic, uint8_t *pData, size_t length, bool isNotify);
 
     void scan();
@@ -266,21 +261,19 @@ protected:
 public:
     void connected()
     {
-        if (_bleMidiTransport->_connectedCallback)
-            _bleMidiTransport->_connectedCallback();
+        BLEMIDI_Backend<BLEMIDI_Client_ESP32<_Settings>, _Settings>::connected();
         firstTimeSend = true;
-        
-        if (_bleMidiTransport->_connectedCallbackDeviceName)
+
+        if (this->_bleMidiTransport->_connectedCallbackDeviceName)
         {
             sprintf(connectedDeviceName, "%s", myAdvCB.advDevice.getName().c_str());
-            _bleMidiTransport->_connectedCallbackDeviceName(connectedDeviceName);
+            this->_bleMidiTransport->_connectedCallbackDeviceName(connectedDeviceName);
         }
     }
 
     void disconnected()
     {
-        if (_bleMidiTransport->_disconnectedCallback)
-            _bleMidiTransport->_disconnectedCallback();
+        BLEMIDI_Backend<BLEMIDI_Client_ESP32<_Settings>, _Settings>::disconnected();
         firstTimeSend = true;
     }
 };
@@ -368,7 +361,7 @@ protected:
 template <class _Settings>
 bool BLEMIDI_Client_ESP32<_Settings>::begin(const char *deviceName, BLEMIDI_Transport<class BLEMIDI_Client_ESP32<_Settings>, _Settings> *bleMidiTransport)
 {
-    _bleMidiTransport = bleMidiTransport;
+    this->_bleMidiTransport = bleMidiTransport;
 
     std::string strDeviceName(deviceName);
     // Connect to the first midi server found
@@ -390,9 +383,7 @@ bool BLEMIDI_Client_ESP32<_Settings>::begin(const char *deviceName, BLEMIDI_Tran
     DEBUGCLIENT(strDeviceName.c_str());
     NimBLEDevice::init(strDeviceName);
 
-    // To communicate between the 2 cores.
-    // Core_0 runs here, core_1 runs the BLE stack
-    mRxQueue = xQueueCreate(_Settings::MaxBufferSize, sizeof(uint8_t));
+    mRxQueue.begin();
 
     NimBLEDevice::setSecurityIOCap(_Settings::clientSecurityCapabilities); // Attention, it may need a passkey
     NimBLEDevice::setSecurityAuth(_Settings::clientBond, _Settings::clientMITM, _Settings::clientPair);
@@ -431,8 +422,7 @@ bool BLEMIDI_Client_ESP32<_Settings>::available(byte *pvBuffer)
         }
     }
 
-    // return 1 byte from the Queue
-    return xQueueReceive(mRxQueue, (void *)pvBuffer, 0); // return immediately when the queue is empty
+    return mRxQueue.available(pvBuffer);
 }
 
 /** Notification receiving handler callback */
@@ -441,7 +431,7 @@ void BLEMIDI_Client_ESP32<_Settings>::notifyCB(NimBLERemoteCharacteristic *pRemo
 {
     if (this->_characteristic == pRemoteCharacteristic) // Redundant protection
     {
-        receive(pData, length);
+        this->receive(pData, length);
     }
 }
 
@@ -582,9 +572,8 @@ END_BLEMIDI_NAMESPACE
 /*! \brief Create a custom instance for ESP32 named <DeviceName>, and advertise it like "Prefix + <DeviceName> + Subfix"
     It will try to connect to a specific server with equal name or addr than <DeviceName>. If <DeviceName> is "", it will connect to first midi server
  */
-#define BLEMIDI_CREATE_CUSTOM_INSTANCE(DeviceName, Name, _Settings)                                                            \
-    BLEMIDI_NAMESPACE::BLEMIDI_Transport<BLEMIDI_NAMESPACE::BLEMIDI_Client_ESP32<_Settings>, _Settings> BLE##Name(DeviceName); \
-    MIDI_NAMESPACE::MidiInterface<BLEMIDI_NAMESPACE::BLEMIDI_Transport<BLEMIDI_NAMESPACE::BLEMIDI_Client_ESP32<_Settings>, _Settings>, BLEMIDI_NAMESPACE::MySettings> Name((BLEMIDI_NAMESPACE::BLEMIDI_Transport<BLEMIDI_NAMESPACE::BLEMIDI_Client_ESP32<_Settings>, _Settings> &)BLE##Name);
+#define BLEMIDI_CREATE_CUSTOM_INSTANCE(DeviceName, Name, _Settings) \
+    BLEMIDI_CREATE_CUSTOM_INSTANCE_FOR(BLEMIDI_Client_ESP32, DeviceName, Name, _Settings)
 
 /*! \brief Create an instance for ESP32 named <DeviceName>, and advertise it like "Prefix + <DeviceName> + Subfix"
     It will try to connect to a specific server with equal name or addr than <DeviceName>. If <DeviceName> is "", it will connect to first midi server
