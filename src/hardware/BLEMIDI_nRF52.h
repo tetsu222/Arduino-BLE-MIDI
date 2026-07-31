@@ -4,19 +4,17 @@
 
 #include <bluefruit.h>
 
+#include "../BLEMIDI_Backend.h"
+#include "../BLEMIDI_InstanceMacros.h"
+
 BEGIN_BLEMIDI_NAMESPACE
 
 template <class _Settings>
-class BLEMIDI_nRF52
+class BLEMIDI_nRF52 : public BLEMIDI_Backend<BLEMIDI_nRF52<_Settings>, _Settings>
 {
 private:
     BLEDis bledis;
   //  BLEMidi blemidi;
-
-    BLEMIDI_NAMESPACE::BLEMIDI_Transport<class BLEMIDI_nRF52<_Settings>, _Settings>* _bleMidiTransport;
-
- //   template <class> friend class MyServerCallbacks;
- //   template <class> friend class MyCharacteristicCallbacks;
 
 public:
 	BLEMIDI_nRF52()
@@ -42,24 +40,6 @@ public:
     void add(byte value)
     {
     }
-
-
-protected:    
-	void receive(uint8_t* buffer, size_t length)
-	{
-	}
-
-	void connected()
-	{
-		if (_bleMidiTransport->_connectedCallback)
-			_bleMidiTransport->_connectedCallback();
-	}
-
-	void disconnected()
-	{
-		if (_bleMidiTransport->_disconnectedCallback)
-			_bleMidiTransport->_disconnectedCallback();
-	}
 };
 
 void connect_callback(uint16_t conn_handle)
@@ -82,7 +62,7 @@ void disconnect_callback(uint16_t conn_handle, uint8_t reason)
 template <class _Settings>
 bool BLEMIDI_nRF52<_Settings>::begin(const char* deviceName, BLEMIDI_NAMESPACE::BLEMIDI_Transport<class BLEMIDI_nRF52<_Settings>, _Settings>* bleMidiTransport)
 {
-	_bleMidiTransport = bleMidiTransport;
+	this->_bleMidiTransport = bleMidiTransport;
 
     // Config the peripheral connection with maximum bandwidth 
     // more SRAM required by SoftDevice
@@ -141,8 +121,7 @@ bool BLEMIDI_nRF52<_Settings>::begin(const char* deviceName, BLEMIDI_NAMESPACE::
  /*! \brief Create an instance for nRF52 named <DeviceName>
  */
 #define BLEMIDI_CREATE_CUSTOM_INSTANCE(DeviceName, Name, _Settings) \
-    BLEMIDI_NAMESPACE::BLEMIDI_Transport<BLEMIDI_NAMESPACE::BLEMIDI_nRF52<_Settings>, _Settings> BLE##Name(DeviceName); \
-    MIDI_NAMESPACE::MidiInterface<BLEMIDI_NAMESPACE::BLEMIDI_Transport<BLEMIDI_NAMESPACE::BLEMIDI_nRF52<_Settings>, _Settings>, BLEMIDI_NAMESPACE::MySettings> Name((BLEMIDI_NAMESPACE::BLEMIDI_Transport<BLEMIDI_NAMESPACE::BLEMIDI_nRF52<_Settings>, _Settings> &)BLE##Name);
+    BLEMIDI_CREATE_CUSTOM_INSTANCE_FOR(BLEMIDI_nRF52, DeviceName, Name, _Settings)
 
  /*! \brief Create an instance for nRF52 named <DeviceName>
  */
