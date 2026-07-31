@@ -216,9 +216,13 @@ public:
     bool end()
     {
         myAdvCB.enableConnection = false;
-        xQueueReset(mRxQueue);
-        _client->disconnect();
-        _client = nullptr;
+        if (mRxQueue != nullptr)
+            xQueueReset(mRxQueue);
+        if (_client != nullptr)
+        {
+            _client->disconnect();
+            _client = nullptr;
+        }
 
         return true;
     }
@@ -393,6 +397,8 @@ bool BLEMIDI_Client_ESP32<_Settings>::begin(const char *deviceName, BLEMIDI_Tran
     // To communicate between the 2 cores.
     // Core_0 runs here, core_1 runs the BLE stack
     mRxQueue = xQueueCreate(_Settings::MaxBufferSize, sizeof(uint8_t));
+    if (mRxQueue == nullptr)
+        return false;
 
     NimBLEDevice::setSecurityIOCap(_Settings::clientSecurityCapabilities); // Attention, it may need a passkey
     NimBLEDevice::setSecurityAuth(_Settings::clientBond, _Settings::clientMITM, _Settings::clientPair);
@@ -484,7 +490,7 @@ bool BLEMIDI_Client_ESP32<_Settings>::connect()
             {
                 if (_client->connect(&myAdvCB.advDevice, false))
                 {
-                    if (_characteristic->canNotify())
+                    if (_characteristic != nullptr && _characteristic->canNotify())
                     {
                         if (_characteristic->subscribe(_Settings::notification, std::bind(&BLEMIDI_Client_ESP32::notifyCB, this, _1, _2, _3, _4), _Settings::response))
                         {

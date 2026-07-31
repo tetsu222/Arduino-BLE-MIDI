@@ -34,6 +34,9 @@ public:
 
     void write(uint8_t *buffer, size_t length)
     {
+        if (_characteristic == nullptr)
+            return;
+
         _characteristic->setValue(buffer, length);
         _characteristic->notify();
     }
@@ -148,13 +151,19 @@ bool BLEMIDI_ESP32_NimBLE<_Settings>::begin(const char *deviceName, BLEMIDI_Tran
     // To communicate between the 2 cores.
     // Core_0 runs here, core_1 runs the BLE stack
     mRxQueue = xQueueCreate(_Settings::MaxBufferSize, sizeof(uint8_t));
+    if (mRxQueue == nullptr)
+        return false;
 
     _server = BLEDevice::createServer();
+    if (_server == nullptr)
+        return false;
     _server->setCallbacks(new MyServerCallbacks<_Settings>(this));
     _server->advertiseOnDisconnect(true);
 
     // Create the BLE Service
     auto service = _server->createService(BLEUUID(SERVICE_UUID));
+    if (service == nullptr)
+        return false;
 
     // Create a BLE Characteristic
     _characteristic = service->createCharacteristic(
@@ -163,6 +172,8 @@ bool BLEMIDI_ESP32_NimBLE<_Settings>::begin(const char *deviceName, BLEMIDI_Tran
             NIMBLE_PROPERTY::WRITE |
             NIMBLE_PROPERTY::NOTIFY |
             NIMBLE_PROPERTY::WRITE_NR);
+    if (_characteristic == nullptr)
+        return false;
 
     _characteristic->setCallbacks(new MyCharacteristicCallbacks<_Settings>(this));
 
@@ -171,6 +182,8 @@ bool BLEMIDI_ESP32_NimBLE<_Settings>::begin(const char *deviceName, BLEMIDI_Tran
 
     // Start advertising
     _advertising = _server->getAdvertising();
+    if (_advertising == nullptr)
+        return false;
     _advertising->addServiceUUID(service->getUUID());
     _advertising->setAppearance(0x00);
     _advertising->start();
