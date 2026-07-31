@@ -41,6 +41,9 @@ public:
 
     void write(uint8_t *buffer, size_t length)
     {
+        if (_characteristic == nullptr)
+            return;
+
         _characteristic->setValue(buffer, length);
         _characteristic->notify();
     }
@@ -137,12 +140,18 @@ bool BLEMIDI_ESP32<_Settings>::begin(const char *deviceName, BLEMIDI_Transport<c
     // To communicate between the 2 cores.
     // Core_0 runs here, core_1 runs the BLE stack
     mRxQueue = xQueueCreate(_Settings::MaxBufferSize, sizeof(uint8_t));
+    if (mRxQueue == nullptr)
+        return false;
 
     _server = BLEDevice::createServer();
+    if (_server == nullptr)
+        return false;
     _server->setCallbacks(new MyServerCallbacks<_Settings>(this));
 
     // Create the BLE Service
     auto service = _server->createService(BLEUUID(SERVICE_UUID));
+    if (service == nullptr)
+        return false;
 
     // Create a BLE Characteristic
     _characteristic = service->createCharacteristic(
@@ -151,6 +160,8 @@ bool BLEMIDI_ESP32<_Settings>::begin(const char *deviceName, BLEMIDI_Transport<c
             BLECharacteristic::PROPERTY_WRITE |
             BLECharacteristic::PROPERTY_NOTIFY |
             BLECharacteristic::PROPERTY_WRITE_NR);
+    if (_characteristic == nullptr)
+        return false;
     // Add CCCD 0x2902 to allow notify
     _characteristic->addDescriptor(new BLE2902());
 
@@ -164,6 +175,8 @@ bool BLEMIDI_ESP32<_Settings>::begin(const char *deviceName, BLEMIDI_Transport<c
 
     // Start advertising
     _advertising = _server->getAdvertising();
+    if (_advertising == nullptr)
+        return false;
     _advertising->addServiceUUID(service->getUUID());
     _advertising->setAppearance(0x00);
     _advertising->start();

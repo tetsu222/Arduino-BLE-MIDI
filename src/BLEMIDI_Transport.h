@@ -52,9 +52,9 @@ public:
 public:
     static const bool thruActivated = false;
 
-    void begin()
+    bool begin()
     {
-        mBleClass.begin(mDeviceName, this);
+        return mBleClass.begin(mDeviceName, this);
     }
 
     void end()
