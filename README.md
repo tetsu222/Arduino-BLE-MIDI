@@ -73,6 +73,15 @@ will create a instance named `BLEMIDI` and listens to incoming MIDI.
 -  Arduino NANO 33 BLE
 -  Arduino NANO RP2040 Connect
 
+## Unit tests
+The BLE-MIDI packet encoding/decoding in `BLEMIDI_Transport.h` is covered by host-side unit tests (googletest), no hardware needed:
+```bash
+cmake -S test -B test/build
+cmake --build test/build
+ctest --test-dir test/build --output-on-failure
+```
+googletest and the Arduino MIDI Library are downloaded automatically by CMake.
+
 ## Other Transport protocols:
 The libraries below  the same calling mechanism (API), making it easy to interchange the transport layer.
 - [Arduino AppleMIDI Transport](https://github.com/lathoub/Arduino-AppleMIDI-Library)

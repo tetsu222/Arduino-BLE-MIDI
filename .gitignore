@@ -7,3 +7,4 @@ test/msvc/.vs
 test/msvc/x64
 test/msvc/ConsoleApplication2.vcxproj.user
 test/msvc/ConsoleApplication2.vcxproj.filters
+test/build
