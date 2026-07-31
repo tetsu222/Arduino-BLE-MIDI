@@ -8,6 +8,8 @@
 #define DEBUGCLIENT(_text_) ;
 #endif
 
+#include <string.h>
+
 // Headers for ESP32 nimBLE
 #include <NimBLEDevice.h>
 
@@ -272,7 +274,7 @@ public:
         
         if (_bleMidiTransport->_connectedCallbackDeviceName)
         {
-            sprintf(connectedDeviceName, "%s", myAdvCB.advDevice.getName().c_str());
+            snprintf(connectedDeviceName, sizeof(connectedDeviceName), "%s", myAdvCB.advDevice.getName().c_str());
             _bleMidiTransport->_connectedCallbackDeviceName(connectedDeviceName);
         }
     }
@@ -385,7 +387,8 @@ bool BLEMIDI_Client_ESP32<_Settings>::begin(const char *deviceName, BLEMIDI_Tran
     }
 
     static char array[16];
-    memcpy(array, _Settings::name, 16);
+    strncpy(array, _Settings::name, sizeof(array) - 1);
+    array[sizeof(array) - 1] = '\0';
     strDeviceName = array;
     DEBUGCLIENT(strDeviceName.c_str());
     NimBLEDevice::init(strDeviceName);

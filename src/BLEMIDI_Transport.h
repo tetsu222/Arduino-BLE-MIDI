@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <string.h>
+
 #include <MIDI.h>
 
 #include "BLEMIDI_Settings.h"
@@ -43,10 +45,23 @@ private:
 public:
     BLEMIDI_Transport(const char *deviceName)
     {
-        strncpy(mDeviceName, deviceName, sizeof(mDeviceName));
+        copyDeviceName(deviceName);
 
         mRxIndex = 0;
         mTxIndex = 0;
+    }
+
+private:
+    void copyDeviceName(const char *deviceName)
+    {
+        if (nullptr == deviceName)
+        {
+            mDeviceName[0] = '\0';
+            return;
+        }
+
+        strncpy(mDeviceName, deviceName, sizeof(mDeviceName) - 1);
+        mDeviceName[sizeof(mDeviceName) - 1] = '\0';
     }
 
 public:
@@ -84,6 +99,9 @@ public:
 
     void endTransmission()
     {
+        if (mTxIndex == 0)
+            return;
+
         if (mTxBuffer[mTxIndex - 1] == SystemExclusiveEnd)
         {
             if (mTxIndex >= sizeof(mTxBuffer))
@@ -106,11 +124,17 @@ public:
 
     byte read()
     {
+        if (mRxIndex == 0)
+            return 0;
+
         return mRxBuffer[--mRxIndex];
     }
 
     unsigned available()
     {
+        if (mRxIndex >= sizeof(mRxBuffer))
+            return mRxIndex; // buffer full, leave the byte in the transport queue
+
         uint8_t byte;
         auto success = mBleClass.available(&byte);
         if (!success)
@@ -188,7 +212,7 @@ public:
 
     BLEMIDI_Transport &setName(const char *deviceName)
     {
-        strncpy(mDeviceName, deviceName, sizeof(mDeviceName));
+        copyDeviceName(deviceName);
         return *this;
     };
 
@@ -251,6 +275,12 @@ public:
 
     void receive(byte *buffer, size_t length)
     {
+        // A valid packet holds at least a header byte and a timestamp (or SysEx continuation) byte.
+        if (nullptr == buffer || length < 2)
+            return;
+
+        const int packetLength = (int)length;
+
         // Pointers used to search through payload.
         int lPtr = 0;
         int rPtr = 0;
@@ -284,6 +314,9 @@ public:
         //While statement contains incrementing pointers and breaks when buffer size exceeded.
         while (true)
         {
+            if (lPtr >= packetLength)
+                return; // end of packet
+
             lastStatus = buffer[lPtr];
 
             if (previousStatus == InvalidType)
@@ -299,7 +332,7 @@ public:
 
             // Point to next non-data byte
             rPtr = lPtr;
-            while ((buffer[rPtr + 1] < MIDI_TYPE) && (rPtr < (length - 1)))
+            while (((rPtr + 1) < packetLength) && (buffer[rPtr + 1] < MIDI_TYPE))
                 rPtr++;
 
             if (!runningStatusContinuation)
@@ -320,7 +353,7 @@ public:
 #ifdef RUNNING_ENABLE
                     mBleClass.add(lastStatus);
 #endif
-                    for (auto i = lPtr; i < rPtr; i = i + 2)
+                    for (auto i = lPtr; (i < rPtr) && ((i + 2) < packetLength); i = i + 2)
                     {
 #ifndef RUNNING_ENABLE
                         mBleClass.add(lastStatus);
@@ -334,7 +367,7 @@ public:
 #ifdef RUNNING_ENABLE
                     mBleClass.add(lastStatus);
 #endif
-                    for (auto i = lPtr; i < rPtr; i = i + 1)
+                    for (auto i = lPtr; (i < rPtr) && ((i + 1) < packetLength); i = i + 1)
                     {
 #ifndef RUNNING_ENABLE
                         mBleClass.add(lastStatus);
@@ -344,7 +377,7 @@ public:
                     break;
                 case SystemExclusive:
                     mBleClass.add(lastStatus);
-                    for (auto i = lPtr; i < rPtr; i++)
+                    for (auto i = lPtr; (i < rPtr) && ((i + 1) < packetLength); i++)
                         mBleClass.add(buffer[i + 1]);
 
                     break;
@@ -365,7 +398,7 @@ public:
                 case ControlChange:
                 case PitchBend:
                     //3 bytes full Midi -> 2 bytes runningStatus
-                    for (auto i = lPtr; i <= rPtr; i = i + 2)
+                    for (auto i = lPtr; (i <= rPtr) && ((i + 1) < packetLength); i = i + 2)
                     {
                         mBleClass.add(lastStatus);
                         mBleClass.add(buffer[i]);
@@ -375,7 +408,7 @@ public:
                 case ProgramChange:
                 case AfterTouchChannel:
                     //2 bytes full Midi -> 1 byte runningStatus
-                    for (auto i = lPtr; i <= rPtr; i = i + 1)
+                    for (auto i = lPtr; (i <= rPtr) && (i < packetLength); i = i + 1)
                     {
                         mBleClass.add(lastStatus);
                         mBleClass.add(buffer[i]);
@@ -387,13 +420,13 @@ public:
                 }
 #else
                 mBleClass.add(lastStatus);
-                for (auto i = lPtr; i <= rPtr; i++)
+                for (auto i = lPtr; (i <= rPtr) && (i < packetLength); i++)
                     mBleClass.add(buffer[i]);
 #endif
                 runningStatusContinuation = false;
             }
 
-            if (++rPtr >= length)
+            if (++rPtr >= packetLength)
                 return; // end of packet
 
             if (lastStatus < SystemExclusive) //exclude System Message. They must not be RunningStatus
@@ -410,7 +443,7 @@ public:
 
             // Point to next status
             lPtr = rPtr;
-            if (lPtr >= length)
+            if (lPtr >= packetLength)
                 return; //end of packet
         }
     }
